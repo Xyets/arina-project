@@ -90,47 +90,20 @@ def reaction_image(filename):
     return send_from_directory(DATA_REACTIONS_DIR, filename)
 
 
-# -------------------- OLD PAGE --------------------
+# -------------------- REACTIONS PAGE (SPA) --------------------
 
-@reactions_bp.route("/reactions", methods=["GET", "POST"])
+@reactions_bp.route(
+    "/reactions",
+    methods=["GET", "POST"],
+    endpoint="reactions_page"
+)
+@reactions_bp.route(
+    "/reactions_beta",
+    methods=["GET", "POST"],
+    endpoint="reactions_beta_page"
+)
 @login_required
 def reactions_page():
-    user = session["username"]
-    mode = session.get("mode", "private")
-    profile_key = f"{user}_{mode}"
-
-    profile = get_profile_by_key(profile_key)
-    if not profile:
-        return "Профиль не найден", 404
-
-    rules = load_reaction_rules(profile_key)
-    rules["rules"].sort(key=lambda r: r.get("min_points", 0))
-
-    if request.method == "POST":
-        if "add_reaction_rule" in request.form:
-            apply_add_rule(profile_key, rules)
-        elif "delete_reaction_rule" in request.form:
-            apply_delete_rule(profile_key, rules)
-        elif "edit_reaction_rule" in request.form:
-            apply_edit_rule(profile_key, rules)
-
-        return redirect(url_for("reactions.reactions_page"))
-
-    return render_template(
-        "reactions.html",
-        reactions=rules,
-        profile_key=profile_key,
-        profile=profile,
-        user=user,
-        mode=mode,
-    )
-
-
-# -------------------- NEW PAGE (SPA) --------------------
-
-@reactions_bp.route("/reactions_beta", methods=["GET", "POST"])
-@login_required
-def reactions_beta_page():
     user = session["username"]
     mode = session.get("mode", "private")
     profile_key = f"{user}_{mode}"

@@ -69,6 +69,17 @@ function initCopyObsLink(showToast) {
 ============================================================ */
 function initAddReaction(showToast) {
     const btn = document.getElementById("reactionAddBtn");
+    const fileInput = document.getElementById("reactionAddImage");
+    const fileName = document.getElementById("reactionAddFileName");
+
+    if (fileInput && fileName) {
+        fileInput.onchange = () => {
+            fileName.textContent = fileInput.files[0]
+                ? fileInput.files[0].name
+                : "Файл не выбран";
+        };
+    }
+
     if (!btn) return;
 
     btn.onclick = async () => {
@@ -81,7 +92,7 @@ function initAddReaction(showToast) {
         const file = document.getElementById("reactionAddImage").files[0];
         if (file) formData.append("image", file);
 
-        const res = await fetch("/reactions_beta", { method: "POST", body: formData });
+        const res = await fetch("/reactions", { method: "POST", body: formData });
 
         if (res.ok) {
             showToast("Реакция добавлена");
@@ -131,7 +142,7 @@ function initEditModalSave(showToast) {
         const file = document.getElementById("reactionEditImage").files[0];
         if (file) formData.append("image", file);
 
-        const res = await fetch("/reactions_beta", { method: "POST", body: formData });
+        const res = await fetch("/reactions", { method: "POST", body: formData });
 
         if (res.ok) {
             showToast("Сохранено");
@@ -152,7 +163,7 @@ function initDeleteButtons(showToast) {
             const formData = new FormData();
             formData.append("delete_reaction_rule", btn.dataset.ruleId);
 
-            const res = await fetch("/reactions_beta", { method: "POST", body: formData });
+            const res = await fetch("/reactions", { method: "POST", body: formData });
 
             if (res.ok) {
                 showToast("Удалено");
@@ -182,16 +193,6 @@ function initCloseModal() {
     modal.addEventListener("click", e => {
         if (e.target === modal) closeReactionEditModal();
     });
-}
-const fileInput = document.getElementById("reactionAddImage");
-const fileName = document.getElementById("reactionAddFileName");
-
-if (fileInput) {
-    fileInput.onchange = () => {
-        fileName.textContent = fileInput.files[0]
-            ? fileInput.files[0].name
-            : "Файл не выбран";
-    };
 }
 window.closeReactionEditModal = closeReactionEditModal;
 window.openReactionEditModal = openReactionEditModal;
