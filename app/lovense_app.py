@@ -172,41 +172,6 @@ def lovense_callback():
     uid = str(data.get("uid") or "").strip()
     supplied_utoken = str(data.get("utoken") or "").strip()
 
-    # -------------------- ТЕСТОВЫЕ ПОДКЛЮЧЕНИЯ --------------------
-
-    test_profiles = {
-        "flowtip_test_arina_a": "a",
-        "flowtip_test_arina_b": "b",
-    }
-
-    if uid in test_profiles:
-        from app.lovense_test_app import _load_state, _save_state
-        import hmac
-
-        slot = test_profiles[uid]
-        state = _load_state()
-        expected_utoken = str(state[slot].get("utoken") or "")
-
-        if (
-            not expected_utoken
-            or not supplied_utoken
-            or not hmac.compare_digest(expected_utoken, supplied_utoken)
-        ):
-            return "Invalid test user token", 403
-
-        if isinstance(data.get("toys"), dict):
-            state[slot]["toys"] = data["toys"]
-
-        toys = state[slot].get("toys") or {}
-        state[slot]["connected"] = any(
-            isinstance(toy, dict)
-            and str(toy.get("status", "")) == "1"
-            for toy in toys.values()
-        )
-
-        _save_state(state)
-        return "OK", 200
-
     # -------------------- РАБОЧИЕ МОДЕЛИ --------------------
 
     if not uid:

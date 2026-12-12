@@ -62,19 +62,10 @@ def obs_goal(user, mode):
     if not profile:
         return abort(404)
 
-    username = user.lower()
-
-    if username == "arina":
-        return render_template(
-            "obs_goal_arina.html",
-            profile_key=profile_key
-        )
-
-    else:
-        return render_template(
-            "obs_goal_irina.html",
-            profile_key=profile_key
-        )
+    return render_template(
+        "obs_goal.html",
+        profile_key=profile_key
+    )
 
 
 # -------------------- OBS WHEEL --------------------
