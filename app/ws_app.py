@@ -26,6 +26,7 @@ CONNECTED_SOCKETS = set()
 CLIENT_TYPES = {}          # ws -> "panel" / "obs"
 CLIENT_PROFILES = {}       # ws -> profile_key (panel/obs) or username (extension)
 CLIENT_EXTENSION_USERS = {} # ws -> authenticated model username
+CLIENT_EXTENSION_MODES = {} # ws -> "private" / "public" from FC2 page
 WS_EVENT_LOOP = None
 
 MAX_QUEUE_SIZE = 50  # максимум вибраций в очереди на профиль
@@ -100,6 +101,9 @@ def ws_send(data, role=None, profile_key=None):
                 extension_user = CLIENT_EXTENSION_USERS.get(ws)
                 if not extension_user or not profile_key.startswith(f"{extension_user}_"):
                     continue
+                # Карточка мембера показывается только в private-вкладке FC2.
+                if data.get("type") in ("member_entry", "member_exit") and CLIENT_EXTENSION_MODES.get(ws) != "private":
+                    continue
             elif CLIENT_PROFILES.get(ws) != profile_key:
                 continue
 
@@ -115,6 +119,7 @@ def ws_send(data, role=None, profile_key=None):
         CLIENT_TYPES.pop(ws, None)
         CLIENT_PROFILES.pop(ws, None)
         CLIENT_EXTENSION_USERS.pop(ws, None)
+        CLIENT_EXTENSION_MODES.pop(ws, None)
 
 
 
@@ -345,23 +350,29 @@ async def handle_hello(websocket, data):
         finally:
             conn.close()
 
-        # Both private and public profiles belong to this authenticated model.
-        if not (
-            get_profile_by_key(f"{username}_private")
-            or get_profile_by_key(f"{username}_public")
-        ):
+        # Режим берём из URL FC2, но модель всегда определяется только токеном.
+        mode = str(data.get("mode") or "").lower()
+        if mode not in ("private", "public"):
+            await websocket.send(json.dumps({"error": "invalid_extension_mode"}))
+            return
+
+        profile_key = f"{username}_{mode}"
+        if not get_profile_by_key(profile_key):
             await websocket.send(json.dumps({"error": "profile_not_found"}))
             return
 
         CLIENT_TYPES[websocket] = "extension"
         CLIENT_EXTENSION_USERS[websocket] = username
-        CLIENT_PROFILES[websocket] = username
+        CLIENT_EXTENSION_MODES[websocket] = mode
+        CLIENT_PROFILES[websocket] = profile_key
         await websocket.send(json.dumps({
             "status": "hello_ok",
             "role": "extension",
-            "username": username
+            "username": username,
+            "mode": mode,
+            "profile_key": profile_key
         }))
-        print(f"🔐 Universal extension authenticated: {username}")
+        print(f"🔐 Universal extension authenticated: {profile_key}")
         return
 
     if role == "panel":
@@ -413,11 +424,17 @@ async def handle_viewer_event(websocket, data):
         print("⚠ viewer_event rejected: missing authenticated model")
         return
 
-    mode = redis_client.hget("user_modes", user)
-    if isinstance(mode, bytes):
-        mode = mode.decode("utf-8")
-    if mode not in ("private", "public"):
-        mode = "private"
+    if CLIENT_TYPES.get(websocket) == "extension":
+        mode = CLIENT_EXTENSION_MODES.get(websocket)
+        # В публичном эфире входы/выходы не используются для карточки мембера.
+        if mode != "private":
+            return
+    else:
+        mode = redis_client.hget("user_modes", user)
+        if isinstance(mode, bytes):
+            mode = mode.decode("utf-8")
+        if mode not in ("private", "public"):
+            mode = "private"
 
     profile_key = f"{user}_{mode}"
 
@@ -511,11 +528,17 @@ async def _handle_donation_event_impl(websocket, data):
     text = data.get("text", "")
     amount = float(data.get("amount") or 0)
 
-    mode = redis_client.hget("user_modes", user)
-    if isinstance(mode, bytes):
-        mode = mode.decode("utf-8")
-    if mode not in ("private", "public"):
-        mode = "private"
+    if CLIENT_TYPES.get(websocket) == "extension":
+        mode = CLIENT_EXTENSION_MODES.get(websocket)
+        if mode not in ("private", "public"):
+            await websocket.send(json.dumps({"error": "extension_mode_missing"}))
+            return
+    else:
+        mode = redis_client.hget("user_modes", user)
+        if isinstance(mode, bytes):
+            mode = mode.decode("utf-8")
+        if mode not in ("private", "public"):
+            mode = "private"
 
     profile_key = f"{user}_{mode}"
     if not get_profile_by_key(profile_key):
@@ -1267,6 +1290,7 @@ async def ws_handler(websocket):
         CLIENT_TYPES.pop(websocket, None)
         CLIENT_PROFILES.pop(websocket, None)
         CLIENT_EXTENSION_USERS.pop(websocket, None)
+        CLIENT_EXTENSION_MODES.pop(websocket, None)
 
 
 async def handle_donation_event(websocket, data):
