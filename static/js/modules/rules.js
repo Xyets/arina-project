@@ -43,11 +43,8 @@ export function createDeleteSegment(socket, CURRENT_PROFILE, showToast) {
    RULES — Page init
 ============================================================ */
 
-export function initRuleForms(CURRENT_PROFILE, socket, showToast) {
+export function initRulesPage(socket, showToast) {
     if (!document.querySelector(".rules-page")) return;
-
-    window.deleteRule = createDeleteRule(socket, CURRENT_PROFILE, showToast);
-    window.deleteSegment = createDeleteSegment(socket, CURRENT_PROFILE, showToast);
 
     // Заполнение прогресс‑баров сегментов
     document.querySelectorAll(".segment-chance-fill").forEach(el => {
@@ -88,10 +85,17 @@ export function initRuleForms(CURRENT_PROFILE, socket, showToast) {
                 .catch(() => showToast("Ошибка при проверке"));
         };
     });
+}
 
 /* ============================================================
    RULES — Forms (Add / Edit / Segment)
 ============================================================ */
+
+export function initRuleForms(CURRENT_PROFILE, socket, showToast) {
+    if (!document.querySelector(".rules-page")) return;
+
+    window.deleteRule = createDeleteRule(socket, CURRENT_PROFILE, showToast);
+    window.deleteSegment = createDeleteSegment(socket, CURRENT_PROFILE, showToast);
 
     /*
      * Не привязываем submit непосредственно к form.
