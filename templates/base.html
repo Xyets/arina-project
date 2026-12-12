@@ -66,6 +66,17 @@
         </nav>
 
         <div class="sidebar-footer">
+            <section class="flowtip-extension-card" aria-label="Подключение расширения FlowTip">
+                <div class="flowtip-extension-title">Расширение FlowTip</div>
+                <div class="flowtip-extension-description">Привязать расширение к аккаунту {{ user }}</div>
+                <button type="button" id="flowtipPairButton" class="sidebar-item" style="width:100%;border:0;cursor:pointer;">
+                    <span class="icon">🔗</span>
+                    <span class="label">Подключить расширение</span>
+                </button>
+                <div id="flowtipPairStatus" role="status" aria-live="polite" style="font-size:12px;padding:6px 10px;overflow-wrap:anywhere;">
+                    Проверка подключения…
+                </div>
+            </section>
             <a class="sidebar-item logout" href="{{ url_for('panel.logout') }}">
                 <span class="icon">🚪</span>
                 <span class="label">Выйти</span>
@@ -141,6 +152,83 @@
 </div>
 
 <div id="memberCard" class="member-card hidden"></div>
+
+<style>
+    .flowtip-extension-card {
+        margin: 10px 8px 14px;
+        padding: 10px;
+        border: 1px solid rgba(217, 139, 176, .35);
+        border-radius: 12px;
+        background: rgba(255, 240, 247, .55);
+    }
+    .flowtip-extension-title { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+    .flowtip-extension-description { font-size: 11px; opacity: .75; margin-bottom: 7px; }
+    #flowtipPairButton { justify-content: flex-start; }
+    #flowtipPairStatus { line-height: 1.4; }
+    #flowtipPairStatus[data-state="ok"] { color: #27845b; }
+    #flowtipPairStatus[data-state="error"] { color: #b44460; }
+</style>
+<script>
+(() => {
+    const button = document.getElementById("flowtipPairButton");
+    const status = document.getElementById("flowtipPairStatus");
+    if (!button || !status) return;
+
+    const setStatus = (message, state = "") => {
+        status.textContent = message;
+        status.dataset.state = state;
+    };
+
+    window.addEventListener("message", (event) => {
+        if (event.source !== window || event.origin !== window.location.origin) return;
+        const data = event.data || {};
+        if (data.type !== "FLOWTIP_PAIR_RESULT") return;
+        button.disabled = false;
+        button.style.opacity = "";
+        if (data.ok) {
+            const accountName = document.getElementById("app")?.dataset.user || "вашему аккаунту";
+            setStatus(`Расширение подключено к аккаунту ${accountName}.`, "ok");
+        } else {
+            setStatus(data.message || "Не удалось подключить расширение. Попробуйте ещё раз.", "error");
+        }
+    });
+
+    button.addEventListener("click", async () => {
+        button.disabled = true;
+        button.style.opacity = ".6";
+        setStatus("Создаю запрос на подключение…");
+        try {
+            const response = await fetch("/extension/pair-code", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Accept": "application/json" }
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || result.status !== "ok" || !/^\d{8}$/.test(String(result.code || ""))) {
+                throw new Error(result.message || "Не удалось создать код. Проверьте, что вы вошли в FlowTip.");
+            }
+            setStatus("Передаю запрос расширению…");
+            window.postMessage({
+                type: "FLOWTIP_PAIR_REQUEST",
+                code: String(result.code)
+            }, window.location.origin);
+            window.setTimeout(() => {
+                if (button.disabled) {
+                    button.disabled = false;
+                    button.style.opacity = "";
+                    setStatus("Расширение не ответило. Обновите страницу и попробуйте снова.", "error");
+                }
+            }, 10000);
+        } catch (error) {
+            button.disabled = false;
+            button.style.opacity = "";
+            setStatus(error.message || "Ошибка подключения.", "error");
+        }
+    });
+
+    window.postMessage({ type: "FLOWTIP_PAIR_CHECK" }, window.location.origin);
+})();
+</script>
 
 </body>
 </html>
