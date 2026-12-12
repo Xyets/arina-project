@@ -9,9 +9,8 @@ export let VIP_DELETE_ID = null;
 export function initVipPage() {
     if (!document.querySelector(".vip-grid")) return;
 
-    // WebSocket-модуль вызывает эту функцию при событиях vip_update.
-    // Делаем её доступной глобально только после загрузки VIP-страницы.
     window.loadVipList = loadVipList;
+    window.closeVipDeleteModal = closeVipDeleteModal;
 
     initVipSortButtons();
     initVipSearch();

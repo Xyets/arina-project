@@ -1,420 +1,50 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <title>VIP‑лист</title>
-  <link rel="icon" href="{{ url_for('static', filename='icon.png') }}">
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
-  <style>
-    body {
-      font-family: 'Poppins', sans-serif;
-      background: linear-gradient(135deg, #fdfbfb, #ebedee);
-      margin: 0;
-      padding: 40px;
-      color: #333;
-    }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 15px;
-      margin-bottom: 30px;
-    }
-    header img { height: 60px; }
-    header h1 { font-size: 28px; font-weight: 600; margin: 0; }
-    .top-bar {
-      display: flex; justify-content: space-between; flex-wrap: wrap;
-      gap: 20px; margin-bottom: 30px;
-    }
-    .search-bar input {
-      padding: 10px 15px; border-radius: 20px; border: 1px solid #ccc;
-      width: 250px; font-size: 16px;
-    }
-    .search-bar button {
-      padding: 10px 20px; border-radius: 20px; border: none;
-      background: #a3d8f4; color: white; font-size: 16px; cursor: pointer;
-    }
-    .card-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 20px;
-    }
-    .vip-card {
-      background: white; border-radius: 16px; padding: 20px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.08); position: relative;
-    }
-    .vip-card.blocked { background: #ffe0e0; }
-    .vip-card h3 { margin: 0 0 10px; font-size: 20px; color: #444; }
-    .vip-card input[type="text"] {
-      width: 100%; padding: 6px; margin-bottom: 8px;
-      border-radius: 6px; border: 1px solid #ccc; font-family: monospace;
-    }
-    .vip-card .meta { font-size: 14px; color: #666; margin-bottom: 10px; }
-    .vip-card .actions { display: flex; justify-content: space-between; gap: 8px; }
-    .vip-card button {
-      background: #f7a8b8; border: none; padding: 6px 12px;
-      border-radius: 12px; color: white; cursor: pointer; font-size: 14px;
-    }
-    .vip-card button:hover { background: #f28497; }
-    .sort-links a {
-      margin-right: 10px; font-size: 14px; color: #888; text-decoration: none;
-    }
-    .sort-links a:hover { text-decoration: underline; }
-  </style>
-</head>
-<body>
-  <header>
-    <img src="{{ url_for('static', filename='icon.png') }}" alt="Logo">
-    <h1>VIP‑лист для {{ user }}</h1>
-    <p style="text-align:center;"><a href="/">⬅ Назад</a></p>
-  </header>
+{% extends "base.html" %}
+{% block content %}
 
-  <div class="top-bar">
-    <form onsubmit="event.preventDefault(); doSearch();" class="search-bar">
-      <input type="text" name="q" placeholder="🔍 Поиск..." value="{{ query }}">
-      <button type="submit">Найти</button>
-      {% if query %}<a href="/vip">Сбросить</a>{% endif %}
-    </form>
+<div class="content-inner">
 
-    <div class="sort-links">
-      <a href="/vip?sort=total">💗 По чаевым</a>
-      <a href="/vip?sort=login_count">📅 По визитам</a>
-      <a href="/vip?sort=last_login">🕒 По дате</a>
+    <div class="top-header">
+        <h1 class="hello">👑 VIP‑лист</h1>
     </div>
 
-  </div>
+    <!-- Панель поиска + сортировки -->
+    <div class="vip-top-bar">
 
-  <div class="card-grid">
-    {% for user_id, info in members %}
-    <div class="vip-card {% if info.blocked %}blocked{% endif %}" id="card_{{ user_id }}">
-      <form onsubmit="event.preventDefault(); saveMember(this)">
-        <input type="hidden" name="user_id" value="{{ user_id }}">
-        <input type="hidden" name="sort" value="{{ request.args.get('sort', 'total') }}">
-        <input type="hidden" name="q" value="{{ query }}">
-  
-        <h3><input type="text" name="name" value="{{ info.name }}"></h3>
-        <input type="text" name="notes" value="{{ info.notes }}" placeholder="Заметки">
-        <div class="meta">
-          💗 {{ info.total }} | 📅 {{ info.login_count }} входов<br>
-          🕒 Последний визит: <span class="date">{{ info.last_login }}</span><br>
-          🆔 ID: <code>{{ user_id }}</code>
+        <!-- Поиск -->
+        <div class="vip-search">
+            <input type="text" id="vipSearchInput" placeholder="🔍 Поиск..." class="vip-search-input">
+            <button class="vip-search-btn" id="vipSearchBtn">Найти</button>
         </div>
-        <div class="actions">
-          <button type="submit">💾</button>
-          <button type="button" onclick="vipOpenModal('{{ user_id }}')">🗑️</button>
+
+        <!-- Сортировка -->
+        <div class="vip-sort">
+            <button class="vip-sort-btn" data-sort="total">💗 По чаевым</button>
+            <button class="vip-sort-btn" data-sort="login_count">📅 По визитам</button>
+            <button class="vip-sort-btn" data-sort="last_login">🕒 По дате</button>
         </div>
-      </form>
+
     </div>
-    {% endfor %}
-  </div>
 
-  <script>
-  window.addEventListener("load", () => {
+    <!-- Сетка карточек -->
+    <div class="vip-grid" id="vipGrid">
+        <!-- Карточки будут загружены через JS -->
+    </div>
 
-    let currentSort = new URL(window.location.href).searchParams.get("sort") || "total";
+    <!-- Модалка удаления -->
+    <div id="vipDeleteModal" class="modal">
+        <div class="goal-modal-content">
 
-    // ---------------- SAVE MEMBER ----------------
-    window.saveMember = async function(form) {
-      const formData = new FormData(form);
+            <button class="goal-close-btn" onclick="closeVipDeleteModal()">✕</button>
 
-      try {
-        const res = await fetch("/vip", { method: "POST", body: formData });
+            <h3 class="goal-modal-title">Удалить VIP?</h3>
 
-        if (res.ok) {
-          const userId = form.querySelector("input[name='user_id']").value;
-          await refreshVipCard(userId);
-          resortCards(currentSort);
-        } else {
-          alert("❌ Ошибка сохранения");
-        }
-      } catch (e) {
-        alert("❌ Ошибка сохранения");
-      }
-    }
-
-    // ---------------- DELETE MEMBER (REAL DELETE) ----------------
-    function removeMember(userId) {
-      fetch("/remove_member", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "user_id=" + encodeURIComponent(userId)
-      })
-      .then(res => res.json())
-      .then(data => {
-        if (data.status === "ok") {
-          document.getElementById("card_" + userId)?.remove();
-          resortCards(currentSort);
-        } else {
-          alert("❌ " + data.message);
-        }
-      })
-      .catch(() => alert("❌ Ошибка удаления"));
-    }
-
-    // ---------------- WEBSOCKET ----------------
-    let socket;
-    function connectWS() {
-      const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
-      socket = new WebSocket(wsUrl);
-
-      socket.onopen = () => {
-          console.log("WS открыт");
-
-          const mode = "{{ current_mode }}";
-          const profile_key = "{{ profile_key }}";
-
-          socket.send(JSON.stringify({
-              type: "hello",
-              role: "panel",
-              profile_key: profile_key
-          }));
-      };
-      socket.onclose = () => setTimeout(connectWS, 2000);
-
-      socket.onmessage = (event) => {
-        let data;
-        try { data = JSON.parse(event.data); } catch { return; }
-
-        if (data.vip_update) {
-          refreshVipList();
-
-        }
-      };
-    }
-    connectWS();
-
-    // ---------------- REFRESH LIST ----------------
-    async function refreshVipList() {
-      try {
-        const res = await fetch("/vip_data");
-        const data = await res.json();
-        const grid = document.querySelector(".card-grid");
-        grid.innerHTML = "";
-
-        Object.entries(data.members || {}).forEach(([user_id, info]) => {
-          const card = document.createElement("div");
-          card.className = "vip-card" + (info.blocked ? " blocked" : "");
-          card.id = "card_" + user_id;
-
-          const rawDate = info.last_login || "";
-          const d = rawDate ? new Date(rawDate.replace(" ", "T")) : null;
-          const formattedDate = d && !isNaN(d.getTime())
-            ? d.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
-            : rawDate;
-
-          card.innerHTML = `
-            <form onsubmit="event.preventDefault(); saveMember(this)">
-              <input type="hidden" name="user_id" value="${user_id}">
-              <h3><input type="text" name="name" value="${info.name}"></h3>
-              <input type="text" name="notes" value="${info.notes || ""}" placeholder="Заметки">
-              <div class="meta">
-                💗 ${info.total} | 📅 ${info.login_count} входов<br>
-                🕒 Последний визит: <span class="date" data-last-login="${rawDate}">${formattedDate}</span><br>
-                🆔 ID: <code>${user_id}</code>
-              </div>
-              <div class="actions">
-                <button type="submit">💾</button>
-                <button type="button" onclick="vipOpenModal('${user_id}')">🗑️</button>
-              </div>
-            </form>
-          `;
-          grid.appendChild(card);
-        });
-
-        resortCards(currentSort);
-      } catch (e) {}
-    }
-
-    // ---------------- LIVE SEARCH ----------------
-    window.doSearch = async function() {
-      const q = document.querySelector('input[name="q"]').value.trim().toLowerCase();
-      const url = "/vip_data";
-
-      const res = await fetch(url);
-      const data = await res.json();
-
-      const filtered = Object.entries(data.members).filter(([id, info]) => {
-        const text = (id + " " + info.name + " " + info.notes).toLowerCase();
-        return text.includes(q);
-      });
-
-      window.renderVipCards(filtered);
-    };
-
-
-    // ---------------- RENDER FILTERED CARDS ----------------
-    window.renderVipCards = function(list) {
-      const grid = document.querySelector(".card-grid");
-      grid.innerHTML = "";
-
-      list.forEach(([user_id, info]) => {
-        const card = document.createElement("div");
-        card.className = "vip-card" + (info.blocked ? " blocked" : "");
-        card.id = "card_" + user_id;
-
-        const rawDate = info.last_login || "";
-        const d = rawDate ? new Date(rawDate.replace(" ", "T")) : null;
-        const formattedDate = d && !isNaN(d.getTime())
-          ? d.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
-          : rawDate;
-
-        card.innerHTML = `
-          <form onsubmit="event.preventDefault(); saveMember(this)">
-            <input type="hidden" name="user_id" value="${user_id}">
-            <h3><input type="text" name="name" value="${info.name}"></h3>
-            <input type="text" name="notes" value="${info.notes || ""}" placeholder="Заметки">
-            <div class="meta">
-              💗 ${info.total} | 📅 ${info.login_count} входов<br>
-              🕒 Последний визит: <span class="date" data-last-login="${rawDate}">${formattedDate}</span><br>
-              🆔 ID: <code>${user_id}</code>
+            <div class="vip-delete-actions">
+                <button id="vipDeleteYes" class="goal-save-btn">Удалить</button>
             </div>
-            <div class="actions">
-              <button type="submit">💾</button>
-              <button type="button" onclick="vipOpenModal('${user_id}')">🗑️</button>
-            </div>
-          </form>
-        `;
 
-        grid.appendChild(card);
-      });
+        </div>
+    </div>
 
-      resortCards(currentSort);
-    };
+</div>
 
-
-    // ---------------- REFRESH ONE CARD ----------------
-    async function refreshVipCard(userId) {
-      try {
-        const res = await fetch("/vip_data");
-        const data = await res.json();
-        const info = data.members[userId];
-        if (!info) return;
-
-        const card = document.getElementById("card_" + userId);
-        const newCard = document.createElement("div");
-        newCard.className = "vip-card" + (info.blocked ? " blocked" : "");
-        newCard.id = "card_" + userId;
-
-        const rawDate = info.last_login || "";
-        const d = rawDate ? new Date(rawDate.replace(" ", "T")) : null;
-        const formattedDate = d && !isNaN(d.getTime())
-          ? d.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
-          : rawDate;
-
-        newCard.innerHTML = `
-          <form onsubmit="event.preventDefault(); saveMember(this)">
-            <input type="hidden" name="user_id" value="${userId}">
-            <h3><input type="text" name="name" value="${info.name}"></h3>
-            <input type="text" name="notes" value="${info.notes || ""}" placeholder="Заметки">
-            <div class="meta">
-              💗 ${info.total} | 📅 ${info.login_count} входов<br>
-              🕒 Последний визит: <span class="date" data-last-login="${rawDate}">${formattedDate}</span><br>
-              🆔 ID: <code>${userId}</code>
-            </div>
-            <div class="actions">
-              <button type="submit">💾</button>
-              <button type="button" onclick="vipOpenModal('${userId}')">🗑️</button>
-            </div>
-          </form>
-        `;
-
-        card.replaceWith(newCard);
-        resortCards(currentSort);
-      } catch (e) {}
-    }
-
-    // ---------------- SORT ----------------
-    function resortCards(sortBy) {
-      const grid = document.querySelector(".card-grid");
-      const cards = Array.from(grid.children);
-
-      cards.sort((a, b) => {
-        if (sortBy === "last_login") {
-          const dateA = new Date(a.querySelector(".date")?.dataset.lastLogin?.replace(" ", "T") || 0);
-          const dateB = new Date(b.querySelector(".date")?.dataset.lastLogin?.replace(" ", "T") || 0);
-          return dateB - dateA;
-        }
-
-        if (sortBy === "login_count") {
-          const textA = a.querySelector(".meta").textContent;
-          const textB = b.querySelector(".meta").textContent;
-          const numA = parseInt((textA.match(/📅\s*(\d+)\s*вход/) || [])[1]);
-          const numB = parseInt((textB.match(/📅\s*(\d+)\s*вход/) || [])[1]);
-          return (numB || 0) - (numA || 0);
-        }
-
-        if (sortBy === "total") {
-          const textA = a.querySelector(".meta").textContent;
-          const textB = b.querySelector(".meta").textContent;
-          const numA = parseFloat((textA.match(/💗\s*([\d\.]+)/) || [])[1]);
-          const numB = parseFloat((textB.match(/💗\s*([\d\.]+)/) || [])[1]);
-          return (numB || 0) - (numA || 0);
-        }
-
-        return 0;
-      });
-
-      grid.innerHTML = "";
-      cards.forEach(c => grid.appendChild(c));
-    }
-
-    // ---------------- MODAL ----------------
-    let vipDeleteId = null;
-
-    window.vipOpenModal = function(userId) {
-      vipDeleteId = userId;
-      document.getElementById("vipModalOverlay").style.display = "block";
-      document.getElementById("vipConfirmModal").style.display = "block";
-    };
-
-    window.vipCloseModal = function() {
-      document.getElementById("vipModalOverlay").style.display = "none";
-      document.getElementById("vipConfirmModal").style.display = "none";
-      vipDeleteId = null;
-    };
-
-    document.getElementById("vipConfirmYes").onclick = function() {
-      if (!vipDeleteId) return;
-      removeMember(vipDeleteId);
-      vipCloseModal();
-    };
-
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") vipCloseModal();
-    });
-
-    refreshVipList();
-
-  });
-  </script>
-
-  <div id="vipModalOverlay" style="
-    display:none; position:fixed; top:0; left:0;
-    width:100%; height:100%; background:rgba(0,0,0,0.4);
-    z-index:1000;">
-  </div>
-
-  <div id="vipConfirmModal" style="
-    display:none; position:fixed; top:50%; left:50%;
-    transform:translate(-50%, -50%);
-    background:white; padding:20px 30px;
-    border-radius:12px; box-shadow:0 6px 18px rgba(0,0,0,0.2);
-    z-index:1001; text-align:center;">
-    
-    <p style="margin-bottom:20px; font-size:18px;">Удалить VIP?</p>
-
-    <button id="vipConfirmYes" style="
-      background:#f28497; color:white; padding:8px 20px;
-      border:none; border-radius:10px; cursor:pointer; margin-right:10px;">
-      Да
-    </button>
-
-    <button onclick="vipCloseModal()" style="
-      background:#a3d8f4; color:white; padding:8px 20px;
-      border:none; border-radius:10px; cursor:pointer;">
-      Нет
-    </button>
-  </div>
-
-
-</body>
-</html>
+{% endblock %}
