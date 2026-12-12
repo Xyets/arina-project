@@ -47,7 +47,53 @@ export async function loadVipList() {
             });
         }
 
-        renderVipCards(list);
+        // Обновляем только изменившиеся данные существующих карточек.
+        // Это сохраняет DOM-элементы, фокус в полях и убирает мигание всей сетки.
+        const existingCards = new Map(
+            Array.from(grid.children).map(card => [card.id.replace(/^vip_/, ""), card])
+        );
+        const visibleIds = new Set(list.map(([id]) => String(id)));
+
+        // Удаляем только карточки, которые больше не подходят под фильтр.
+        existingCards.forEach((card, id) => {
+            if (!visibleIds.has(id)) card.remove();
+        });
+
+        list.forEach(([userId, info]) => {
+            const id = String(userId);
+            const card = document.getElementById("vip_" + id);
+
+            if (!card) {
+                // Новую карточку создаём отдельно, не перерисовывая остальные.
+                renderVipCards([[userId, info]]);
+                return;
+            }
+
+            card.classList.toggle("blocked", !!info.blocked);
+
+            const rawDate = info.last_login || "";
+            const d = rawDate ? new Date(rawDate.replace(" ", "T")) : null;
+            const formattedDate =
+                d && !isNaN(d.getTime())
+                    ? d.toLocaleString("ru-RU", {
+                          day: "numeric",
+                          month: "long",
+                          hour: "2-digit",
+                          minute: "2-digit"
+                      })
+                    : rawDate;
+
+            const meta = card.querySelector(".meta");
+            if (meta) {
+                meta.innerHTML = `
+                    💗 ${info.total} | 📅 ${info.login_count} входов<br>
+                    🕒 Последний визит:
+                    <span class="date" data-last-login="${rawDate}">${formattedDate}</span><br>
+                    🆔 ID: <code>${userId}</code>
+                `;
+            }
+        });
+
         sortVipList(VIP_SORT);
     } catch (e) {
         console.error("VIP load error", e);
@@ -255,8 +301,14 @@ export function sortVipList(sortBy) {
         return 0;
     });
 
-    grid.innerHTML = "";
-    cards.forEach(c => grid.appendChild(c));
+    // Перемещаем только те карточки, которые действительно стоят не на месте.
+    // Не очищаем сетку целиком — так браузер не мигает при каждом обновлении.
+    cards.forEach((card, index) => {
+        const currentAtIndex = grid.children[index];
+        if (currentAtIndex !== card) {
+            grid.insertBefore(card, currentAtIndex || null);
+        }
+    });
 }
 
 /* ------------------------------------------------------------
