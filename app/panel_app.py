@@ -8,8 +8,20 @@ from services.database import get_model_by_username, get_connection, register_mo
 from services.logs_service import load_logs_from_file, clear_logs_file
 from services.goal_service import load_goal
 from services.audit import audit_event
+from services.redis_client import redis_client
 
 panel_bp = Blueprint("panel", __name__)
+
+
+# -------------------- AUTH --------------------
+
+def login_required(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if "username" not in session:
+            return redirect(url_for("panel.login"))
+        return f(*args, **kwargs)
+    return wrapper
 
 
 # -------------------- FLOWTIP EXTENSION PAIRING --------------------
@@ -132,17 +144,6 @@ def extension_revoke():
     finally:
         conn.close()
     return jsonify({"status": "ok", "revoked": count})
-
-
-# -------------------- AUTH --------------------
-
-def login_required(f):
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        if "username" not in session:
-            return redirect(url_for("panel.login"))
-        return f(*args, **kwargs)
-    return wrapper
 
 
 def get_profile_from_db(username, mode):
