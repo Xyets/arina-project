@@ -406,12 +406,6 @@ def run_fc2_fetch():
 
 PRIVACY_POLICY_VERSION = "2026-12-12"
 
-@panel_bp.route("/privacy", methods=["GET"])
-def privacy_policy():
-    """Public privacy policy; available without signing in."""
-    return render_template("privacy_policy.html")
-
-
 def _record_privacy_acceptance(model_id):
     """Keep a minimal record of the policy version accepted at registration."""
     conn = get_connection()
