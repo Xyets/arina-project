@@ -131,7 +131,7 @@ def reactions_page():
         return jsonify({"status": "error", "message": "unknown action"}), 400
 
     return render_template(
-        "reactions_beta.html",
+        "reactions.html",
         reactions=rules,
         profile_key=profile_key,
         profile=profile,
