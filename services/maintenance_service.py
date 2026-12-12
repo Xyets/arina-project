@@ -8,7 +8,7 @@ from pathlib import Path
 LAST_CLEAN_FILE = Path("data/last_backup_cleanup.txt")
 
 # VIP backups use: vip_<profile_key>.YYYY-MM-DD.bak
-VIP_BACKUP_RE = re.compile(r"^(vip_.+)\\.(\\d{4}-\\d{2}-\\d{2})\\.bak$")
+VIP_BACKUP_RE = re.compile(r"^(vip_.+)\.(\d{4}-\d{2}-\d{2})\.bak$")
 
 
 def _backup_group_key(bak: Path):
