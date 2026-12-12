@@ -1,5 +1,8 @@
 from flask import Blueprint, render_template, session, redirect, url_for, request, jsonify
 from functools import wraps
+import hashlib
+import secrets
+from datetime import datetime, timedelta
 
 from services.database import get_model_by_username, get_connection, register_model_with_code, RegistrationError
 from services.logs_service import load_logs_from_file, clear_logs_file
@@ -7,6 +10,128 @@ from services.goal_service import load_goal
 from services.audit import audit_event
 
 panel_bp = Blueprint("panel", __name__)
+
+
+# -------------------- FLOWTIP EXTENSION PAIRING --------------------
+
+def _ensure_extension_auth_tables():
+    """Create extension pairing/token tables without changing existing tables."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS extension_pair_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id INTEGER NOT NULL,
+                code_hash TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS extension_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                device_label TEXT NOT NULL DEFAULT 'Chrome extension',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                last_used_at DATETIME,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE
+            )
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+def _sha256(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+@panel_bp.route("/extension/pair-code", methods=["POST"])
+@login_required
+def extension_pair_code():
+    """Issue a short-lived, single-use code for linking a browser extension."""
+    model_id = session.get("user_id")
+    if not model_id:
+        return jsonify({"status": "error", "message": "Требуется повторный вход в FlowTip"}), 401
+
+    _ensure_extension_auth_tables()
+    code = f"{secrets.randbelow(100000000):08d}"
+    code_hash = _sha256(code)
+    expires_at = (datetime.utcnow() + timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        # Invalidate previous unused codes for this model.
+        cur.execute("UPDATE extension_pair_codes SET used = 1 WHERE model_id = ? AND used = 0", (model_id,))
+        cur.execute(
+            "INSERT INTO extension_pair_codes (model_id, code_hash, expires_at) VALUES (?, ?, ?)",
+            (model_id, code_hash, expires_at)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return jsonify({"status": "ok", "code": code, "expires_in": 300})
+
+
+@panel_bp.route("/extension/exchange", methods=["POST"])
+def extension_exchange():
+    """Exchange a one-time pairing code for a persistent opaque extension token."""
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("code") or "").strip()
+    if len(code) != 8 or not code.isdigit():
+        return jsonify({"status": "error", "message": "Неверный код подключения"}), 400
+
+    _ensure_extension_auth_tables()
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id, model_id FROM extension_pair_codes
+            WHERE code_hash = ? AND used = 0 AND expires_at > ?
+            ORDER BY id DESC LIMIT 1
+        """, (_sha256(code), datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")))
+        pair = cur.fetchone()
+        if not pair:
+            return jsonify({"status": "error", "message": "Код истёк или уже использован"}), 400
+
+        token = secrets.token_urlsafe(32)
+        cur.execute("UPDATE extension_pair_codes SET used = 1 WHERE id = ? AND used = 0", (pair["id"],))
+        if cur.rowcount != 1:
+            conn.rollback()
+            return jsonify({"status": "error", "message": "Код уже использован"}), 409
+        cur.execute(
+            "INSERT INTO extension_tokens (model_id, token_hash) VALUES (?, ?)",
+            (pair["model_id"], _sha256(token))
+        )
+        conn.commit()
+        return jsonify({"status": "ok", "token": token, "message": "Расширение подключено"})
+    finally:
+        conn.close()
+
+
+@panel_bp.route("/extension/revoke", methods=["POST"])
+@login_required
+def extension_revoke():
+    """Revoke all extension tokens belonging to the currently signed-in model."""
+    model_id = session.get("user_id")
+    if not model_id:
+        return jsonify({"status": "error", "message": "Требуется повторный вход в FlowTip"}), 401
+    _ensure_extension_auth_tables()
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE extension_tokens SET revoked = 1 WHERE model_id = ? AND revoked = 0", (model_id,))
+        count = cur.rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"status": "ok", "revoked": count})
 
 
 # -------------------- AUTH --------------------
