@@ -65,7 +65,7 @@ export async function loadVipList() {
 
             if (!card) {
                 // Новую карточку создаём отдельно, не перерисовывая остальные.
-                renderVipCards([[userId, info]]);
+                renderVipCards([[userId, info]], false);
                 return;
             }
 
@@ -103,11 +103,11 @@ export async function loadVipList() {
 /* ------------------------------------------------------------
    РЕНДЕР КАРТОЧЕК
 ------------------------------------------------------------ */
-export function renderVipCards(list) {
+export function renderVipCards(list, clearGrid = true) {
     const grid = document.getElementById("vipGrid");
     if (!grid) return;
 
-    grid.innerHTML = "";
+    if (clearGrid) grid.innerHTML = "";
 
     list.forEach(([user_id, info]) => {
         const rawDate = info.last_login || "";
