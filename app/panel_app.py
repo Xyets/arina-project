@@ -198,6 +198,15 @@ def logout():
     return redirect(url_for("panel.login"))
 
 
+
+
+# -------------------- PUBLIC PRIVACY POLICY --------------------
+
+@panel_bp.route("/privacy", methods=["GET"])
+def privacy_policy():
+    """Public privacy policy for the FlowTip browser extension."""
+    return render_template("privacy_policy.html")
+
 # -------------------- ПАНЕЛЬ --------------------
 
 @panel_bp.route("/")
