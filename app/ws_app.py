@@ -2,6 +2,7 @@
 import sys
 import os
 import hmac
+import hashlib
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import logging
 logging.basicConfig(level=logging.INFO)
@@ -14,7 +15,7 @@ import aiohttp
 from services.vip_service import update_vip
 from services.logs_service import add_log
 from services.lovense_service import send_vibration_cloud_async
-from services.database import get_profile_by_key
+from services.database import get_profile_by_key, get_connection
 from services.vibration_manager import vibration_queues, stop_events, ensure_profile
 from services.redis_client import redis_client
 from services.vibration_manager import init_vibration_queues
@@ -23,7 +24,8 @@ from services.vibration_manager import init_vibration_queues
 
 CONNECTED_SOCKETS = set()
 CLIENT_TYPES = {}          # ws -> "panel" / "obs"
-CLIENT_PROFILES = {}       # ws -> profile_key
+CLIENT_PROFILES = {}       # ws -> profile_key (panel/obs) or username (extension)
+CLIENT_EXTENSION_USERS = {} # ws -> authenticated model username
 WS_EVENT_LOOP = None
 
 MAX_QUEUE_SIZE = 50  # максимум вибраций в очереди на профиль
@@ -93,8 +95,13 @@ def ws_send(data, role=None, profile_key=None):
         if role and CLIENT_TYPES.get(ws) != role:
             continue
 
-        if profile_key and CLIENT_PROFILES.get(ws) != profile_key:
-            continue
+        if profile_key:
+            if CLIENT_TYPES.get(ws) == "extension":
+                extension_user = CLIENT_EXTENSION_USERS.get(ws)
+                if not extension_user or not profile_key.startswith(f"{extension_user}_"):
+                    continue
+            elif CLIENT_PROFILES.get(ws) != profile_key:
+                continue
 
         try:
             # единственный корректный способ проверить сокет в websockets 12.x+
@@ -107,6 +114,7 @@ def ws_send(data, role=None, profile_key=None):
         CONNECTED_SOCKETS.discard(ws)
         CLIENT_TYPES.pop(ws, None)
         CLIENT_PROFILES.pop(ws, None)
+        CLIENT_EXTENSION_USERS.pop(ws, None)
 
 
 
@@ -301,21 +309,59 @@ async def handle_hello(websocket, data):
     role = data.get("role")
     profile_key = data.get("profile_key")
 
-    # Read-only connection for Arina's browser extension.
-    # It can receive member entry/exit events only; donation handling is unchanged.
+    # Universal extension authentication: token is looked up by hash.
+    # The model identity is taken from the database, never from content.js.
     if role == "extension":
-        expected_token = os.environ.get("FLOWTIP_EXTENSION_ARINA_TOKEN", "")
         supplied_token = str(data.get("token") or "")
-        if not expected_token or not hmac.compare_digest(supplied_token, expected_token):
+        if not supplied_token:
             await websocket.send(json.dumps({"error": "extension_auth_failed"}))
             return
-        if profile_key != "Arina_private" or not get_profile_by_key(profile_key):
+
+        token_hash = hashlib.sha256(supplied_token.encode("utf-8")).hexdigest()
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT m.username, t.id AS token_id
+                FROM extension_tokens t
+                JOIN models m ON m.id = t.model_id
+                WHERE t.token_hash = ? AND t.revoked = 0
+                LIMIT 1
+                """,
+                (token_hash,)
+            )
+            auth_row = cur.fetchone()
+            if not auth_row:
+                await websocket.send(json.dumps({"error": "extension_auth_failed"}))
+                return
+
+            username = auth_row["username"]
+            cur.execute(
+                "UPDATE extension_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (auth_row["token_id"],)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # Both private and public profiles belong to this authenticated model.
+        if not (
+            get_profile_by_key(f"{username}_private")
+            or get_profile_by_key(f"{username}_public")
+        ):
             await websocket.send(json.dumps({"error": "profile_not_found"}))
             return
 
         CLIENT_TYPES[websocket] = "extension"
-        CLIENT_PROFILES[websocket] = profile_key
-        await websocket.send(json.dumps({"status": "hello_ok", "role": "extension"}))
+        CLIENT_EXTENSION_USERS[websocket] = username
+        CLIENT_PROFILES[websocket] = username
+        await websocket.send(json.dumps({
+            "status": "hello_ok",
+            "role": "extension",
+            "username": username
+        }))
+        print(f"🔐 Universal extension authenticated: {username}")
         return
 
     if role == "panel":
@@ -357,7 +403,15 @@ async def handle_viewer_event(websocket, data):
     viewer_id = data.get("user_id")
     viewer_name = data.get("name", "Анонимно")
     text = data.get("text", "")
-    user = data.get("user")
+    user = (
+        CLIENT_EXTENSION_USERS.get(websocket)
+        if CLIENT_TYPES.get(websocket) == "extension"
+        else data.get("user")
+    )
+
+    if not user:
+        print("⚠ viewer_event rejected: missing authenticated model")
+        return
 
     mode = redis_client.hget("user_modes", user)
     if isinstance(mode, bytes):
@@ -447,7 +501,11 @@ async def handle_viewer_event(websocket, data):
 async def _handle_donation_event_impl(websocket, data):
     from services.donation_service import handle_donation
 
-    user = data.get("user")
+    user = (
+        CLIENT_EXTENSION_USERS.get(websocket)
+        if CLIENT_TYPES.get(websocket) == "extension"
+        else data.get("user")
+    )
     user_id = data.get("user_id")
     name = (data.get("name") or "Аноним").strip()
     text = data.get("text", "")
@@ -735,10 +793,16 @@ async def ws_handler(websocket):
                 continue
 
             if "event" in data:
+                if CLIENT_TYPES.get(websocket) != "extension":
+                    await websocket.send(json.dumps({"error": "extension_auth_required"}))
+                    continue
                 await handle_viewer_event(websocket, data)
                 continue
 
             if msg_type == "donation":
+                if CLIENT_TYPES.get(websocket) != "extension":
+                    await websocket.send(json.dumps({"error": "extension_auth_required"}))
+                    continue
                 await handle_donation_event(websocket, data)
                 continue
 
@@ -1202,6 +1266,7 @@ async def ws_handler(websocket):
         CONNECTED_SOCKETS.discard(websocket)
         CLIENT_TYPES.pop(websocket, None)
         CLIENT_PROFILES.pop(websocket, None)
+        CLIENT_EXTENSION_USERS.pop(websocket, None)
 
 
 async def handle_donation_event(websocket, data):
