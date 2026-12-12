@@ -58,12 +58,35 @@
   </section>
 
   <section class="card" id="models"><div class="section-head"><h2>Модели FlowTip</h2><span class="pill">Модели и Lovense</span></div>
-    {% if models %}<div class="table-wrap"><table><thead><tr><th>ID</th><th>Логин</th><th>Отображаемое имя</th><th>Профили</th><th>Lovense</th><th>Создана</th></tr></thead><tbody>
-    {% for model in models %}<tr><td class="muted">{{ model['id'] }}</td><td class="name">{{ model['username'] }}</td><td>{{ model['display_name'] }}</td><td>{{ model['profile_count'] }}</td><td><span class="status {{ model['toy_status'] }}">{{ model['toy_label'] }}</span></td><td class="muted">{{ model['created_at'] or '—' }}</td></tr>{% endfor %}
+    {% if models %}<div class="table-wrap"><table><thead><tr><th>ID</th><th>Логин</th><th>Отображаемое имя</th><th>Профили</th><th>Lovense</th><th>Создана</th><th>Действие</th></tr></thead><tbody>
+    {% for model in models %}<tr><td class="muted">{{ model['id'] }}</td><td class="name">{{ model['username'] }}</td><td>{{ model['display_name'] }}</td><td>{{ model['profile_count'] }}</td><td><span class="status {{ model['toy_status'] }}">{{ model['toy_label'] }}</span></td><td class="muted">{{ model['created_at'] or '—' }}</td><td>
+      <form method="post" action="{{ url_for('admin.delete_model_route', model_id=model['id']) }}"
+            data-username="{{ model['username'] }}"
+            onsubmit="const expected = this.dataset.username; const value = prompt('Для окончательного удаления всех данных модели ' + expected + ' введи её логин:'); if (value !== expected) { alert('Логин не совпадает. Удаление отменено.'); return false; } this.querySelector('[name=confirm_username]').value = value; return confirm('Последнее подтверждение: удалить аккаунт ' + expected + ', оба профиля, историю донатов, VIP-карточки, статистику, аудит, настройки и токены? Это необратимо.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="confirm_username" value="">
+        <button class="btn danger small" type="submit">Удалить все данные</button>
+      </form>
+    </td></tr>{% endfor %}
     </tbody></table></div>{% else %}<div class="empty">В базе пока нет моделей.</div>{% endif %}
   </section>
 
-  <section class="card" id="registration-codes"><div class="section-head"><h2>Регистрационные ключи</h2><span class="pill">{{ codes|length }} всего</span></div>
+
+
+  <section class="card" id="deletion-requests">
+    <div class="section-head"><h2>Заявки на удаление аккаунта</h2><span class="pill">{{ deletion_requests|length }} ожидают</span></div>
+    {% if deletion_requests %}
+      <div class="table-wrap"><table><thead><tr><th>Модель</th><th>Отображаемое имя</th><th>Заявка отправлена</th><th>Действие</th></tr></thead><tbody>
+      {% for item in deletion_requests %}
+        <tr><td class="name">{{ item['username'] }}</td><td>{{ item['display_name'] }}</td><td class="muted">{{ item['requested_at'] }}</td><td><a class="btn small danger" href="#models">Перейти к удалению в списке моделей</a></td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    {% else %}
+      <div class="empty">Новых заявок нет.</div>
+    {% endif %}
+    <p class="hint">После проверки заявки нажми «Удалить все данные» напротив нужной модели в списке выше.</p>
+  </section>
+\n  <section class="card" id="registration-codes"><div class="section-head"><h2>Регистрационные ключи</h2><span class="pill">{{ codes|length }} всего</span></div>
     <form method="post" action="{{ url_for('admin.create_registration_code_route') }}" class="create-row">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button class="btn primary" type="submit">＋ Создать ключ</button>

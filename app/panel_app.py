@@ -62,6 +62,46 @@ def _sha256(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _ensure_account_deletion_requests_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS account_deletion_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            model_id INTEGER NOT NULL UNIQUE,
+            requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE
+        )
+    """)
+    conn.commit()
+
+
+@panel_bp.route("/request-account-deletion", methods=["POST"])
+@login_required
+def request_account_deletion():
+    model_id = session.get("user_id")
+    if not model_id:
+        return jsonify({"status": "error", "message": "Не удалось определить аккаунт"}), 401
+
+    conn = get_connection()
+    try:
+        _ensure_account_deletion_requests_table(conn)
+        model = conn.execute(
+            "SELECT id FROM models WHERE id = ?", (model_id,)
+        ).fetchone()
+        if not model:
+            session.clear()
+            return redirect(url_for("panel.login"))
+
+        conn.execute(
+            "INSERT OR IGNORE INTO account_deletion_requests (model_id) VALUES (?)",
+            (model_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return redirect(url_for("panel.beta_page") + "#account-deletion")
+
+
 @panel_bp.route("/extension/pair-code", methods=["POST"])
 @login_required
 def extension_pair_code():
@@ -247,12 +287,23 @@ def beta_page():
     profile_key = profile["profile_key"]
     goal = load_goal(profile_key)
 
+    conn = get_connection()
+    try:
+        _ensure_account_deletion_requests_table(conn)
+        deletion_request = conn.execute(
+            "SELECT requested_at FROM account_deletion_requests WHERE model_id = ?",
+            (session.get("user_id"),),
+        ).fetchone()
+    finally:
+        conn.close()
+
     return render_template(
         "index_beta.html",
         user=username,
         current_mode=mode,
         current_profile=profile_key,
-        goal=goal
+        goal=goal,
+        deletion_request=deletion_request,
     )
 
 

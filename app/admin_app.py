@@ -17,6 +17,7 @@ import time
 import socket
 import math
 import hashlib
+import shutil
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
@@ -269,6 +270,170 @@ def delete_registration_code_route(code_id):
 
     return redirect(url_for("admin.dashboard") + "#registration-codes")
 
+
+
+
+# -------------------- ACCOUNT DELETION --------------------
+
+def _ensure_deletion_requests_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS account_deletion_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            model_id INTEGER NOT NULL UNIQUE,
+            requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE
+        )
+    """)
+    conn.commit()
+
+
+def _remove_file_if_exists(path, errors):
+    try:
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+    except Exception as exc:
+        errors.append(f"{path}: {type(exc).__name__}")
+
+
+def _delete_model_files(profile_keys):
+    """Remove only files whose names/locations are tied to the selected profile keys."""
+    errors = []
+    data_dirs = {
+        "rules": Path("data/rules"),
+        "vip": Path("data/vip"),
+        "stats": Path("data/stats"),
+        "goals": Path("data/goals"),
+        "reactions": Path("data/reactions"),
+        "donations": Path("data/donations"),
+        "adjustments": Path("data/admin_donation_adjustments"),
+    }
+
+    for key in profile_keys:
+        exact_files = [
+            data_dirs["rules"] / f"rules_{key}.json",
+            data_dirs["vip"] / f"vip_{key}.json",
+            data_dirs["vip"] / f"vip_{key}.json.tmp",
+            data_dirs["stats"] / f"stats_{key}.json",
+            data_dirs["stats"] / f"stats_archive_{key}.json",
+            data_dirs["goals"] / f"goal_{key}.json",
+            data_dirs["reactions"] / f"reactions_{key}.json",
+            data_dirs["donations"] / f"donations_{key}.log",
+            data_dirs["adjustments"] / f"{key}.json",
+            data_dirs["adjustments"] / f"{key}_history.jsonl",
+        ]
+        for path in exact_files:
+            _remove_file_if_exists(path, errors)
+
+        # VIP backups are named vip_<profile_key>.<date>.bak.
+        vip_dir = data_dirs["vip"]
+        if vip_dir.exists():
+            for path in vip_dir.iterdir():
+                if path.name.startswith(f"vip_{key}.") and path.suffix in {".bak", ".tmp"}:
+                    _remove_file_if_exists(path, errors)
+
+        # Profile-specific reaction images use <profile_key>_<uuid>_<filename>.
+        for image_dir in (Path("data/reactions/images"), Path("static/reactions")):
+            if image_dir.exists():
+                for path in image_dir.iterdir():
+                    if path.name.startswith(f"{key}_"):
+                        _remove_file_if_exists(path, errors)
+
+        # Audit records are stored in a dedicated directory per profile.
+        audit_dir = Path("logs/audit") / key
+        try:
+            if audit_dir.exists():
+                shutil.rmtree(audit_dir)
+        except Exception as exc:
+            errors.append(f"{audit_dir}: {type(exc).__name__}")
+
+    return errors
+
+
+@admin_bp.route("/models/<int:model_id>/delete", methods=["POST"])
+@admin_required
+def delete_model_route(model_id):
+    """Permanently delete a model and all profile-scoped data after owner confirmation."""
+    if not _valid_csrf():
+        abort(400, description="Недействительный CSRF-токен")
+
+    conn = get_connection()
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        model = conn.execute(
+            "SELECT id, username, uid FROM models WHERE id = ?", (model_id,)
+        ).fetchone()
+        if not model:
+            flash("Модель не найдена. Возможно, она уже удалена.", "error")
+            return redirect(url_for("admin.dashboard") + "#models")
+
+        confirmed_username = request.form.get("confirm_username", "").strip()
+        if confirmed_username != model["username"]:
+            flash("Удаление отменено: логин не совпадает.", "error")
+            return redirect(url_for("admin.dashboard") + "#models")
+
+        profiles = conn.execute(
+            "SELECT profile_key FROM profiles WHERE model_id = ?", (model_id,)
+        ).fetchall()
+        profile_keys = [row["profile_key"] for row in profiles]
+
+        # Remove filesystem data first. If any deletion fails, keep the account row
+        # so the owner can retry rather than leaving an inaccessible partial account.
+        errors = _delete_model_files(profile_keys)
+        if errors:
+            current_app.logger.error(
+                "Account deletion incomplete for model_id=%s: %s", model_id, errors
+            )
+            flash(
+                "Не все файлы удалось удалить. Запись модели сохранена; проверь права доступа и повтори удаление.",
+                "error",
+            )
+            return redirect(url_for("admin.dashboard") + "#models")
+
+        try:
+            # Explicit deletes also cover databases created before FK enforcement was enabled.
+            tables = {
+                row["name"] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "extension_tokens" in tables:
+                conn.execute("DELETE FROM extension_tokens WHERE model_id = ?", (model_id,))
+            if "extension_pair_codes" in tables:
+                conn.execute("DELETE FROM extension_pair_codes WHERE model_id = ?", (model_id,))
+            if "account_deletion_requests" in tables:
+                conn.execute("DELETE FROM account_deletion_requests WHERE model_id = ?", (model_id,))
+            conn.execute("DELETE FROM models WHERE id = ?", (model_id,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            current_app.logger.exception("Database deletion failed for model_id=%s", model_id)
+            flash(
+                "Файлы модели удалены, но запись в базе удалить не удалось. Обратись к журналу ошибок.",
+                "error",
+            )
+            return redirect(url_for("admin.dashboard") + "#models")
+
+        # Clear model-scoped ephemeral Redis state.
+        try:
+            from services.redis_client import redis_client
+            redis_client.hdel("user_modes", model["username"])
+            if model["uid"]:
+                redis_client.hdel("connected_users", model["uid"])
+        except Exception:
+            current_app.logger.exception("Could not clear Redis state for deleted model_id=%s", model_id)
+
+        flash(
+            f"Аккаунт {model['username']} и данные его профилей удалены.",
+            "success",
+        )
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception("Could not delete model id=%s", model_id)
+        flash("Не удалось выполнить удаление. Проверь журнал ошибок.", "error")
+    finally:
+        conn.close()
+
+    return redirect(url_for("admin.dashboard") + "#models")
 
 
 _ADMIN_ADJUSTMENTS_ROOT = Path("data/admin_donation_adjustments")
@@ -614,6 +779,14 @@ def dashboard():
             LEFT JOIN models AS m ON m.id = rc.used_by
             ORDER BY rc.created_at DESC, rc.id DESC
         """).fetchall()
+        _ensure_deletion_requests_table(conn)
+        deletion_requests = conn.execute("""
+            SELECT r.id, r.model_id, r.requested_at,
+                   m.username, m.display_name
+            FROM account_deletion_requests AS r
+            JOIN models AS m ON m.id = r.model_id
+            ORDER BY r.requested_at ASC, r.id ASC
+        """).fetchall()
     except Exception:
         current_app.logger.exception("Could not load FlowTip Admin overview")
         abort(500)
@@ -719,6 +892,7 @@ def dashboard():
         unused_codes=unused_codes,
         models=models,
         codes=codes,
+        deletion_requests=deletion_requests,
         profiles=profiles,
         selected_profile=selected_profile,
         date_from=date_from,
