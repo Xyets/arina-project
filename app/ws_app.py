@@ -1,6 +1,7 @@
 
 import sys
 import os
+import hmac
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import logging
 logging.basicConfig(level=logging.INFO)
@@ -300,6 +301,23 @@ async def handle_hello(websocket, data):
     role = data.get("role")
     profile_key = data.get("profile_key")
 
+    # Read-only connection for Arina's browser extension.
+    # It can receive member entry/exit events only; donation handling is unchanged.
+    if role == "extension":
+        expected_token = os.environ.get("FLOWTIP_EXTENSION_ARINA_TOKEN", "")
+        supplied_token = str(data.get("token") or "")
+        if not expected_token or not hmac.compare_digest(supplied_token, expected_token):
+            await websocket.send(json.dumps({"error": "extension_auth_failed"}))
+            return
+        if profile_key != "Arina_private" or not get_profile_by_key(profile_key):
+            await websocket.send(json.dumps({"error": "profile_not_found"}))
+            return
+
+        CLIENT_TYPES[websocket] = "extension"
+        CLIENT_PROFILES[websocket] = profile_key
+        await websocket.send(json.dumps({"status": "hello_ok", "role": "extension"}))
+        return
+
     if role == "panel":
         CLIENT_TYPES[websocket] = "panel"
         CLIENT_PROFILES[websocket] = profile_key
@@ -374,6 +392,20 @@ async def handle_viewer_event(websocket, data):
             }
         }, role="panel", profile_key=profile_key)
 
+        # Separate, read-only notification for Arina's extension.
+        # This does not alter the existing panel event or donation pipeline.
+        ws_send({
+            "type": "member_entry",
+            "entry": {
+                "user_id": viewer_id,
+                "name": profile.get("name") or viewer_name,
+                "visits": profile.get("login_count", 0),
+                "total_tips": profile.get("total", 0),
+                "notes": profile.get("notes", ""),
+                "last_login": profile.get("last_login", "")
+            }
+        }, role="extension", profile_key=profile_key)
+
         name = profile.get("name", viewer_name)
         notes = profile.get("notes", "").strip() or "нет"
         total = profile.get("total", 0)
@@ -400,6 +432,11 @@ async def handle_viewer_event(websocket, data):
             "name": viewer_name,
             "text": text
         }, role="panel", profile_key=profile_key)
+
+        ws_send({
+            "type": "member_exit",
+            "user_id": viewer_id
+        }, role="extension", profile_key=profile_key)
 
     else:
         add_log(profile_key, f"📥 EVENT | {event.upper()} | {viewer_name} ({viewer_id}) → {text}")
