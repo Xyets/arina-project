@@ -537,3 +537,16 @@
         font-size: 14px;
     }
 }
+
+
+/* Привязка расширения доступна только в развёрнутой боковой панели */
+.sidebar.collapsed .flowtip-extension-card {
+    display: none;
+}
+
+/* На узких экранах панель постоянно отображается в компактном виде */
+@media (max-width: 700px) {
+    .flowtip-extension-card {
+        display: none;
+    }
+}
