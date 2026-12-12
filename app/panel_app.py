@@ -205,11 +205,11 @@ def login():
         model = get_model_by_username(username)
 
         if not model:
-            return render_template("login_beta.html", error="Неверный логин или пароль")
+            return render_template("login.html", error="Неверный логин или пароль")
 
 
         if model["password_hash"] != pwd:
-            return render_template("login_beta.html", error="Неверный логин или пароль")
+            return render_template("login.html", error="Неверный логин или пароль")
 
 
         # Постоянная сессия: срок жизни задаётся в main.py (12 часов).
@@ -222,7 +222,7 @@ def login():
         return redirect(url_for("panel.index"))
 
 
-    return render_template("login_beta.html")
+    return render_template("login.html")
 
 
 @panel_bp.route("/logout")
