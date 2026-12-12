@@ -12,7 +12,7 @@ from app.obs_app import obs_bp
 from app.lovense_app import lovense_bp
 from services.maintenance_service import periodic_backup_cleanup
 
-from config import CONFIG
+import base64
 from services.database import init_db
 from app.lovense_test_app import lovense_test_bp
 from app.admin_app import admin_bp
@@ -21,7 +21,10 @@ import os
 
 def create_app():
     app = Flask(__name__)
-    app.secret_key = CONFIG["secret_key"]
+    app.secret_key = base64.b64decode(
+        os.environ["FLOWTIP_SECRET_KEY_B64"],
+        validate=True
+    ).decode("utf-8")
     app.config.update(
         # Production is expected to run behind HTTPS. Set FLOWTIP_COOKIE_SECURE=false
         # only for local development over plain HTTP.

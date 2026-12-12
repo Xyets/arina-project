@@ -18,3 +18,4 @@ venv/
 *.log
 vip_arina.json.*
 config/config.json
+config/lovense_test_secret.txt
