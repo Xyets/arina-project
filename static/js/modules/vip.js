@@ -9,6 +9,10 @@ export let VIP_DELETE_ID = null;
 export function initVipPage() {
     if (!document.querySelector(".vip-grid")) return;
 
+    // WebSocket-модуль вызывает эту функцию при событиях vip_update.
+    // Делаем её доступной глобально только после загрузки VIP-страницы.
+    window.loadVipList = loadVipList;
+
     initVipSortButtons();
     initVipSearch();
     initVipModals();
@@ -27,7 +31,22 @@ export async function loadVipList() {
         const res = await fetch("/vip_data");
         const data = await res.json();
 
-        const list = Object.entries(data.members || {});
+        const query = document.getElementById("vipSearchInput")?.value
+            ?.trim()
+            .toLowerCase() || "";
+
+        let list = Object.entries(data.members || {});
+
+        // При автоматическом обновлении сохраняем текущий поисковый фильтр.
+        if (query) {
+            list = list.filter(([id, info]) => {
+                const searchable = (
+                    id + " " + (info.name || "") + " " + (info.notes || "")
+                ).toLowerCase();
+                return searchable.includes(query);
+            });
+        }
+
         renderVipCards(list);
         sortVipList(VIP_SORT);
     } catch (e) {
