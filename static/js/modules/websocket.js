@@ -1,5 +1,5 @@
 // websocket.js — модуль WebSocket для FlowTip
-import { showMemberCard, hideMemberCard } from "./member_card.js";
+import { showMemberCard, hideMemberCard, updateMemberCardTips } from "./member_card.js";
 import { updateGoalCircle } from "./goal.js";
 import {
     createDeleteRule,
@@ -97,9 +97,10 @@ function handleWSMessage(data, reloadInnerContent, showToast) {
     if (data.entry) {
         if (window.CURRENT_MODE === "private") {
             showMemberCard({
+                user_id: data.entry.user_id,
                 username: data.entry.name,
                 note: data.entry.notes || "—",
-                last_seen: new Date().toLocaleString(),
+                last_seen: data.entry.last_login || "",
                 tips: data.entry.total_tips || 0,
                 visits: data.entry.visits || 0
             });
@@ -131,6 +132,12 @@ function handleWSMessage(data, reloadInnerContent, showToast) {
                 visits: data.visits
             });
         }
+        return;
+    }
+
+    // 💗 Обновление суммы во всплывающей карточке без её перерисовки
+    if (data.member_card_update) {
+        updateMemberCardTips(data.member_card_update);
         return;
     }
 

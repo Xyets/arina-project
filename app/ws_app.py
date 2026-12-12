@@ -364,10 +364,13 @@ async def handle_viewer_event(websocket, data):
     if event == "login":
         ws_send({
             "entry": {
-                "name": viewer_name,
+                "user_id": viewer_id,
+                # Берём сохранённое VIP-имя, а не временное имя из события входа.
+                "name": profile.get("name") or viewer_name,
                 "visits": profile["login_count"],
                 "total_tips": profile["total"],
-                "notes": profile.get("notes", "")
+                "notes": profile.get("notes", ""),
+                "last_login": profile.get("last_login", "")
             }
         }, role="panel", profile_key=profile_key)
 
@@ -429,7 +432,18 @@ async def _handle_donation_event_impl(websocket, data):
 
     result = handle_donation(profile_key, user_id, name, amount, text)
 
-    ws_send({"vip_update": True, "user_id": user_id, "profile_key": profile_key})
+    # Отправляем итоговую накопленную сумму в открытую карточку этого мембера.
+    from services.vip_service import load_vip
+    member = load_vip(profile_key).get(user_id, {})
+    ws_send({
+        "member_card_update": {
+            "user_id": user_id,
+            "tips": member.get("total", 0)
+        }
+    }, role="panel", profile_key=profile_key)
+
+    ws_send({"vip_update": True, "user_id": user_id, "profile_key": profile_key},
+            role="panel", profile_key=profile_key)
     ws_send({"goal_update": True, "goal": result["goal"]}, role="panel", profile_key=profile_key)
     ws_send({"type": "refresh_logs"}, role="panel", profile_key=profile_key)
 
