@@ -2,68 +2,48 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>Регистрация модели</title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Регистрация модели — FlowTip</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        .privacy-consent { display:flex; align-items:flex-start; gap:10px; margin:4px 0 18px; color:#66535f; font-size:13px; line-height:1.5; }
+        .privacy-consent input { flex:0 0 auto; margin-top:3px; width:16px; height:16px; accent-color:#d98eaf; }
+        .privacy-consent a { color:#a64e79; text-decoration:underline; }
+    </style>
 </head>
-
 <body class="auth-body">
-
 <div class="auth-container">
-
     <div class="auth-card glass">
-        <h2 class="auth-title">Создание модели 🌸</h2>
-
-        {% if error %}
-            <div class="auth-error">{{ error }}</div>
-        {% endif %}
-
+        <h2 class="auth-title">Создание модели</h2>
+        {% if error %}<div class="auth-error">{{ error }}</div>{% endif %}
         <form method="POST" class="auth-form">
-
             <div class="auth-field">
                 <label>Персональный код</label>
-                <input
-                    type="text"
-                    name="registration_code"
-                    placeholder="MODEL-XXXX-XXXX"
-                    autocomplete="off"
-                    required
-                >
+                <input type="text" name="registration_code" placeholder="MODEL-XXXX-XXXX" autocomplete="off" required>
             </div>
-
             <div class="auth-field">
                 <label>Имя модели</label>
                 <input type="text" name="username" placeholder="Arina" required>
             </div>
-
             <div class="auth-field">
                 <label>Пароль</label>
                 <input type="password" name="password" placeholder="••••••" required>
             </div>
-
             <div class="auth-field">
                 <label>Повторите пароль</label>
                 <input type="password" name="confirm" placeholder="••••••" required>
             </div>
-
-            <button class="auth-btn">Создать</button>
-
+            <label class="privacy-consent">
+                <input type="checkbox" name="privacy_policy_accept" required>
+                <span>Я ознакомилась с <a href="{{ url_for('panel.privacy_policy') }}" target="_blank" rel="noopener noreferrer">Политикой конфиденциальности</a> и подтверждаю согласие на обработку данных в соответствии с ней.</span>
+            </label>
+            <button class="auth-btn" type="submit">Создать</button>
         </form>
-
-        <div class="auth-footer">
-            Уже есть аккаунт?
-            <a href="{{ url_for('panel.login') }}">Войти</a>
-        </div>
-
-        <div class="auth-footer" style="margin-top: 12px;">
-            Нет персонального кода?<br>
-            Хотите сотрудничать — напишите на
-            <strong>{{ contact_email }}</strong>
-        </div>
+        <div class="auth-footer">Уже есть аккаунт? <a href="{{ url_for('panel.login') }}">Войти</a></div>
+        <div class="auth-footer" style="margin-top:12px;">Нет персонального кода?<br>Хотите сотрудничать — напишите на <strong>{{ contact_email }}</strong></div>
+        <div class="auth-footer" style="margin-top:12px;"><a href="{{ url_for('panel.privacy_policy') }}">Политика конфиденциальности</a></div>
     </div>
-
 </div>
-
 </body>
 </html>

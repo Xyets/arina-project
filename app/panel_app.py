@@ -402,6 +402,38 @@ def run_fc2_fetch():
         "status": comment_data.get("status")
     }
 
+# -------------------- PUBLIC PRIVACY POLICY --------------------
+
+PRIVACY_POLICY_VERSION = "2026-12-12"
+
+@panel_bp.route("/privacy", methods=["GET"])
+def privacy_policy():
+    """Public privacy policy; available without signing in."""
+    return render_template("privacy_policy.html")
+
+
+def _record_privacy_acceptance(model_id):
+    """Keep a minimal record of the policy version accepted at registration."""
+    conn = get_connection()
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS privacy_policy_acceptances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id INTEGER NOT NULL,
+                policy_version TEXT NOT NULL,
+                accepted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute(
+            "INSERT INTO privacy_policy_acceptances (model_id, policy_version) VALUES (?, ?)",
+            (model_id, PRIVACY_POLICY_VERSION)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 @panel_bp.route("/register", methods=["GET", "POST"])
 def register():
 
@@ -414,6 +446,14 @@ def register():
         pwd = request.form.get("password", "").strip()
         confirm = request.form.get("confirm", "").strip()
         registration_code = request.form.get("registration_code", "").strip()
+        privacy_accepted = request.form.get("privacy_policy_accept") == "on"
+
+        if not privacy_accepted:
+            return render_template(
+                "register.html",
+                error="Для регистрации необходимо ознакомиться с политикой конфиденциальности и подтвердить согласие.",
+                contact_email=contact_email
+            )
 
         if not registration_code:
             return render_template(
@@ -438,6 +478,9 @@ def register():
                 lovense_token=None,
                 uid=None
             )
+            model = get_model_by_username(username)
+            if model:
+                _record_privacy_acceptance(model["id"])
         except RegistrationError as exc:
             return render_template(
                 "register.html",
