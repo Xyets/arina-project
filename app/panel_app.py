@@ -99,7 +99,7 @@ def request_account_deletion():
     finally:
         conn.close()
 
-    return redirect(url_for("panel.beta_page") + "#account-deletion")
+    return redirect(url_for("panel.index") + "#account-deletion")
 
 
 @panel_bp.route("/extension/pair-code", methods=["POST"])
@@ -219,7 +219,7 @@ def login():
         session["username"] = model["username"]
         session["mode"] = "private"
 
-        return redirect(url_for("panel.beta_page"))
+        return redirect(url_for("panel.index"))
 
 
     return render_template("login_beta.html")
@@ -260,31 +260,6 @@ def index():
         return "Профиль не найден", 404
 
     profile_key = profile["profile_key"]
-
-    logs = load_logs_from_file(profile_key)
-    goal = load_goal(profile_key)
-
-    return render_template(
-        "index.html",
-        user=username,
-        profile=profile,
-        logs=logs,
-        current_mode=mode,
-        goal=goal,
-        current_profile=profile_key
-    )
-
-@panel_bp.route("/beta")
-@login_required
-def beta_page():
-    username = session["username"]
-    mode = session.get("mode", "private")
-
-    profile = get_profile_from_db(username, mode)
-    if not profile:
-        return "Профиль не найден", 404
-
-    profile_key = profile["profile_key"]
     goal = load_goal(profile_key)
 
     conn = get_connection()
@@ -298,13 +273,20 @@ def beta_page():
         conn.close()
 
     return render_template(
-        "index_beta.html",
+        "index.html",
         user=username,
         current_mode=mode,
         current_profile=profile_key,
         goal=goal,
         deletion_request=deletion_request,
     )
+
+
+@panel_bp.route("/beta")
+@login_required
+def beta_page():
+    # Старый адрес оставлен для совместимости с закладками и внешними ссылками.
+    return redirect(url_for("panel.index"))
 
 
 # -------------------- AJAX: смена режима --------------------
