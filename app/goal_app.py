@@ -76,8 +76,13 @@ def goal_new():
     save_goal(profile_key, goal)
 
     ws_send(
-        {"goal_update": True, "goal": goal},
+        {"goal_update": True, "goal": goal, "profile": profile_key},
         role="panel",
+        profile_key=profile_key
+    )
+    ws_send(
+        {"goal_update": True, "goal": goal, "profile": profile_key},
+        role="obs",
         profile_key=profile_key
     )
 
@@ -136,8 +141,13 @@ def goal_reset():
     save_goal(profile_key, goal)
 
     ws_send(
-        {"goal_update": True, "goal": goal},
+        {"goal_update": True, "goal": goal, "profile": profile_key},
         role="panel",
+        profile_key=profile_key
+    )
+    ws_send(
+        {"goal_update": True, "goal": goal, "profile": profile_key},
+        role="obs",
         profile_key=profile_key
     )
 

@@ -40,28 +40,46 @@
     const urlParams = new URLSearchParams(window.location.search);
     const profileKey = urlParams.get("profile_key") || "{{ profile_key }}";
 
-    const ws = new WebSocket("wss://arinairina.duckdns.org/ws/");
+    let ws = null;
+    let reconnectTimer = null;
+    let pingTimer = null;
 
-    ws.onopen = () => {
-      ws.send(JSON.stringify({
-        type: "hello",
-        role: "obs",
-        profile_key: profileKey
-      }));
-    };
+    function connectWS() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+      const currentSocket = new WebSocket("wss://arinairina.duckdns.org/ws/");
+      ws = currentSocket;
 
-    ws.onmessage = (event) => {
-      let data;
-      try {
-        data = JSON.parse(event.data);
-      } catch {
-        return;
-      }
+      currentSocket.onopen = () => {
+        if (ws !== currentSocket) return;
+        currentSocket.send(JSON.stringify({ type: "hello", role: "obs", profile_key: profileKey }));
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+          if (ws === currentSocket && currentSocket.readyState === WebSocket.OPEN) {
+            currentSocket.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25000);
+      };
 
-      if (data.reaction && data.profile === profileKey) {
-        showReaction(data.reaction.image, data.reaction.duration || 5);
-      }
-    };
+      currentSocket.onmessage = (event) => {
+        let data;
+        try { data = JSON.parse(event.data); } catch { return; }
+        if (data.reaction && data.profile === profileKey) {
+          showReaction(data.reaction.image, data.reaction.duration || 5);
+        }
+      };
+
+      currentSocket.onclose = () => {
+        if (ws !== currentSocket) return;
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = null;
+        ws = null;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectWS, 2000);
+      };
+      currentSocket.onerror = () => currentSocket.close();
+    }
+
+    connectWS();
 
     function showReaction(imagePath, duration) {
       const container = document.getElementById("reaction");

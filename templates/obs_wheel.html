@@ -410,15 +410,72 @@
 
 <script>
 const profileKey = "{{ profile_key }}";
-const ws = new WebSocket("wss://arinairina.duckdns.org/ws/");
+let ws = null;
+let reconnectTimer = null;
+let pingTimer = null;
+const pendingWheelResults = [];
 
-ws.onopen = () => {
-  ws.send(JSON.stringify({
-    type: "hello",
-    role: "obs",
-    profile_key: profileKey
-  }));
-};
+function flushWheelResults() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  while (pendingWheelResults.length) {
+    try {
+      ws.send(JSON.stringify(pendingWheelResults[0]));
+      pendingWheelResults.shift();
+    } catch (error) {
+      console.warn("FlowTip wheel: result send postponed until reconnect", error);
+      break;
+    }
+  }
+}
+
+function connectWS() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  const currentSocket = new WebSocket("wss://arinairina.duckdns.org/ws/");
+  ws = currentSocket;
+
+  currentSocket.onopen = () => {
+    if (ws !== currentSocket) return;
+    currentSocket.send(JSON.stringify({ type: "hello", role: "obs", profile_key: profileKey }));
+    flushWheelResults();
+    if (pingTimer) clearInterval(pingTimer);
+    pingTimer = setInterval(() => {
+      if (ws === currentSocket && currentSocket.readyState === WebSocket.OPEN) {
+        currentSocket.send(JSON.stringify({ type: "ping" }));
+      }
+    }, 25000);
+  };
+
+  currentSocket.onmessage = (event) => {
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }
+    if (data.type === "wheel_spin" && data.profile === profileKey) {
+      const winnerIndex = Number(data.winner_index);
+      if (!Array.isArray(data.segments) || !data.segments.length ||
+          !Number.isInteger(winnerIndex) || winnerIndex < 0 || winnerIndex >= data.segments.length || !data.spin_id) {
+        console.error("FlowTip wheel: invalid server-selected winner", data);
+        return;
+      }
+      wheelSpinQueue.push({ segments: data.segments, winnerIndex, spinId: data.spin_id });
+      startNextWheelSpin();
+      return;
+    }
+    if (data.type === "wheel_error" && data.profile === profileKey) {
+      console.error("FlowTip wheel:", data.message || "Ошибка настроек колеса");
+    }
+  };
+
+  currentSocket.onclose = () => {
+    if (ws !== currentSocket) return;
+    if (pingTimer) clearInterval(pingTimer);
+    pingTimer = null;
+    ws = null;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connectWS, 2000);
+  };
+  currentSocket.onerror = () => currentSocket.close();
+}
+
+connectWS();
 
 // Очередь вращений: одновременно крутится только одно колесо.
 const wheelSpinQueue = [];
@@ -524,12 +581,13 @@ function drawWheel(segments) {
     }
 }
 function sendResult(winnerIndex, spinId) {
-    ws.send(JSON.stringify({
+    pendingWheelResults.push({
         type: "wheel_result",
         profile: profileKey,
         winner_index: winnerIndex,
         spin_id: spinId
-    }));
+    });
+    flushWheelResults();
 }
 
 

@@ -16,6 +16,7 @@ from services.vip_service import update_vip
 from services.logs_service import add_log
 from services.lovense_service import send_vibration_cloud_async
 from services.database import get_profile_by_key, get_connection
+from services.goal_service import load_goal
 from services.vibration_manager import vibration_queues, stop_events, ensure_profile
 from services.redis_client import redis_client
 from services.vibration_manager import init_vibration_queues
@@ -405,6 +406,20 @@ async def handle_hello(websocket, data):
             return
 
         await websocket.send(json.dumps({"status": "hello_ok", "role": "obs"}))
+
+        # OBS goal source is public-only. Send the persisted snapshot on every
+        # successful connection so the overlay recovers after reconnect/reload.
+        if profile_key.endswith("_public"):
+            goal = load_goal(profile_key)
+            await websocket.send(json.dumps({
+                "goal_update": True,
+                "goal": {
+                    "current": goal.get("current", 0),
+                    "target": goal.get("target", 0),
+                    "title": goal.get("title", "")
+                },
+                "profile": profile_key
+            }))
         return
 
     await websocket.send(json.dumps({"error": "unknown_role"}))

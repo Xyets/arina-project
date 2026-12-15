@@ -136,7 +136,9 @@ def _handle_donation_impl(profile_key, user_id, name, amount, text):
             "target": goal.get("target", 1),
             "title": goal.get("title", "")
         },
-        "profile": profile_key
+        # The goal belongs only to the public profile, regardless of which
+        # FC2 mode generated the donation.
+        "profile": public_key
     }))
 
     # 6. Статистика

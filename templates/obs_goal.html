@@ -268,27 +268,48 @@
 
 <script>
 const PROFILE_KEY = "{{ profile_key }}";
-const ws = new WebSocket("wss://arinairina.duckdns.org/ws/");
+let ws = null;
+let reconnectTimer = null;
+let pingTimer = null;
 
-ws.onopen = () => {
-    ws.send(JSON.stringify({
-        type: "hello",
-        role: "obs",
-        profile_key: PROFILE_KEY
-    }));
-};
+function connectWS() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
-ws.onmessage = (event) => {
-    const data = JSON.parse(event.data);
+    const currentSocket = new WebSocket("wss://arinairina.duckdns.org/ws/");
+    ws = currentSocket;
 
-    if (data.goal_update && data.profile === PROFILE_KEY) {
-        updateGoal(data.goal.current, data.goal.target);
+    currentSocket.onopen = () => {
+        if (ws !== currentSocket) return;
+        currentSocket.send(JSON.stringify({ type: "hello", role: "obs", profile_key: PROFILE_KEY }));
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+            if (ws === currentSocket && currentSocket.readyState === WebSocket.OPEN) {
+                currentSocket.send(JSON.stringify({ type: "ping" }));
+            }
+        }, 25000);
+    };
 
-        if (data.goal.title) {
-            document.getElementById("goalName").textContent = data.goal.title;
+    currentSocket.onmessage = (event) => {
+        let data;
+        try { data = JSON.parse(event.data); } catch { return; }
+        if (data.goal_update && data.profile === PROFILE_KEY && data.goal) {
+            updateGoal(data.goal.current, data.goal.target);
+            document.getElementById("goalName").textContent = data.goal.title || "";
         }
-    }
-};
+    };
+
+    currentSocket.onclose = () => {
+        if (ws !== currentSocket) return;
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = null;
+        ws = null;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectWS, 2000);
+    };
+    currentSocket.onerror = () => currentSocket.close();
+}
+
+connectWS();
 let currentPercent = 0;
 
 const levelRect = document.getElementById("levelRect");
@@ -299,7 +320,11 @@ const stage = document.getElementById("stage");
 
 
 function updateGoal(current, target) {
-    const percent = Math.min(100, Math.floor((current / target) * 100));
+    const safeTarget = Number(target) || 0;
+    const safeCurrent = Number(current) || 0;
+    const percent = safeTarget > 0
+        ? Math.max(0, Math.min(100, Math.floor((safeCurrent / safeTarget) * 100)))
+        : 0;
     setPercent(percent);
 }
 
