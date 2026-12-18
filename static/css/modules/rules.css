@@ -784,3 +784,60 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* ============================================================
+   🎡 Исправление окна редактирования колеса
+   Список процентов прокручивается отдельно,
+   кнопка сохранения всегда остаётся видимой.
+============================================================ */
+
+#ruleModal .modal-content.edit-modal {
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+}
+
+#ruleModal #ruleEditForm {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
+    width: 100%;
+    overflow: hidden;
+}
+
+#ruleModal .modal-header {
+    flex-shrink: 0;
+}
+
+#ruleModal .wheel-settings-block {
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+#ruleModal .wheel-chance-list {
+    max-height: min(38vh, 340px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 6px;
+    scrollbar-width: thin;
+}
+
+#ruleModal .modal-grid {
+    flex-shrink: 0;
+}
+
+#ruleModal .modal-save-btn {
+    flex-shrink: 0;
+    margin-bottom: 4px;
+}
+
+/* Компактнее на небольших экранах */
+@media (max-height: 700px) {
+    #ruleModal .wheel-chance-list {
+        max-height: 28vh;
+    }
+}
