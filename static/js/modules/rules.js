@@ -386,7 +386,7 @@ export function initRuleForms(CURRENT_PROFILE, socket, showToast) {
                 rule_id: form.querySelector("#edit_segment_rule_id")?.value || "",
                 seg_index: Number(form.querySelector("#edit_segment_index")?.value),
                 name,
-                emoji
+                emoji: type === "retry" ? "🔁" : emoji
             };
 
             // Отправляем только поля, соответствующие уже существующему типу.
@@ -625,8 +625,10 @@ export function initRuleModals() {
         document.getElementById("edit_seg_name").value = card.dataset.segName || "";
         const editEmoji = document.getElementById("edit_seg_emoji");
         if (editEmoji) {
-            editEmoji.value = card.dataset.segEmoji || "🎯";
-            editEmoji.disabled = false;
+            editEmoji.value = form.dataset.segmentType === "retry"
+                ? "🔁"
+                : (card.dataset.segEmoji || "🎯");
+            editEmoji.disabled = form.dataset.segmentType === "retry";
         }
         document.getElementById("edit_seg_type_display").textContent = ({
             vibration: "💗 Вибрация",
@@ -862,8 +864,13 @@ export function updateSegmentFields(selectEl) {
     const form = selectEl.closest("form");
     const emojiInput = form?.querySelector("#seg_emoji");
     if (emojiInput) {
-        emojiInput.disabled = false;
-        if (!emojiInput.value) emojiInput.value = selectEl.value === "retry" ? "🔁" : "🎯";
+        if (selectEl.value === "retry") {
+            emojiInput.value = "🔁";
+            emojiInput.disabled = true;
+        } else {
+            emojiInput.disabled = false;
+            if (!emojiInput.value || emojiInput.value === "🔁") emojiInput.value = "🎯";
+        }
     }
 }
 
